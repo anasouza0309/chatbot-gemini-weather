@@ -2,14 +2,20 @@ import os
 from google import genai
 from google.genai import types
 
-client = genai.Client()
+api_key = os.getenv("GOOGLE_API_KEY")
+if not api_key:
+    raise RuntimeError(
+        "Set GOOGLE_API_KEY as an environment variable before starting the chatbot."
+    )
+
+client = genai.Client(api_key=api_key)
 
 chat = client.chats.create(
     model="gemini-3.5-flash-lite",
     config=types.GenerateContentConfig(
         system_instruction="You are a technical assistant, objective and concise.",
-        temperature=0.7
-    )
+        temperature=0.7,
+    ),
 )
 
 print("Chatbot initialized. Type 'exit' to quit.\n")

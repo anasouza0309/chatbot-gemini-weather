@@ -1,67 +1,70 @@
-import requests
+import os
+
 import streamlit as st
 from google import genai
 from google.genai import types
 
-# Function to get the current weather for a given city using the Open-Meteo API
-def get_weather(city: str) -> str:
+from services.weather_service import get_weather
+
+
+def get_gemini_api_key() -> str:
     try:
-       geo_url = f"https://open-meteo.com{city}&count=1&language=pt"
-       geo_response = requests.get(geo_url, timeout=5).json()
+        return st.secrets["GOOGLE_API_KEY"]
+    except (KeyError, FileNotFoundError):
+        return os.getenv("GOOGLE_API_KEY", "")
 
-       if not geo_response.get("results"):
-        return f"It was not possible to find the weather for this city.'{city}'"
-        
-       location = geo_response["results"][0]
-       lat, lon = location["latitude"], location["longitude"]
-       name = f"{location['name']}, {location.get('admin1', '')}"
 
-       weather_url = f"https://open-meteo.com?latitude={lat}&longitude={lon}&current_weather=true"
-       weather_response = requests.get(weather_url, timeout=5).json()
-
-       current_weather = weather_response.get("current_weather")
-       if not current_weather:
-           return f"It was not possible to find the weather for this city.'{city}'"
-
-       temperature = current_weather.get("temperature")
-       windspeed = current_weather.get("windspeed")
-       return f"The current temperature in {name} is {temperature}°C with a windspeed of {windspeed} m/s."
-    except Exception as e:
-       return f"An error occurred while fetching the weather: {e}"
-
-# Streamlit app to display the weather for a given city
 st.set_page_config(page_title="Weather App", page_icon="🌤️")
-st.title("Chatbot with weather forecast")
+st.title("Chatbot with Weather Forecast")
 
-if "chat" not in st.session_state:
-    client = genai.Client()
-    st.session_state.chat = client.chats.create(
-        model="gemini-3.5-flash-lite",
-        config=types.GenerateContentConfig(
-            system_instruction="You are a utility assistant, when asked, provide the current weather for a given city.",
-            tools=[get_weather],
-            temperature=0.7
-        )
-    )
+if "mensagens" not in st.session_state:
     st.session_state.mensagens = []
 
-    for msg in st.session_state.mensagens:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
+for msg in st.session_state.mensagens:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
 
+api_key = get_gemini_api_key()
 
-if prompt := st.chat_input("Type your message or ask for the weather..."):
-    st.session_state.mensagens.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.markdown(prompt)
+if not api_key:
+    st.warning(
+        "Configure GOOGLE_API_KEY in `.streamlit/secrets.toml` or as an environment variable."
+    )
 
-    with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
-            try:
-                response = st.session_state.chat.send_message(prompt)
-                st.markdown(response.text)
-                st.session_state.mensagens.append({"role": "assistant", "content": response.text})
-            except Exception as e:
-                st.error(f"Communication error: {e}")
+if "chat" not in st.session_state and api_key:
+    try:
+        client = genai.Client(api_key=api_key)
+        st.session_state.chat = client.chats.create(
+            model="gemini-3.5-flash-lite",
+            config=types.GenerateContentConfig(
+                system_instruction="You are a helpful assistant. When requested, provide the current weather for a city using the get_weather tool.",
+                tools=[get_weather],
+                temperature=0.7,
+            ),
+        )
+    except Exception as exc:
+        st.error(f"Could not start the chatbot: {exc}")
+
+if prompt := st.chat_input("Type a message or ask for the weather..."):
+    if not api_key:
+        st.chat_message("assistant").error("Configure the API key before sending messages.")
+    elif "chat" not in st.session_state:
+        st.chat_message("assistant").error("The chatbot is unavailable right now.")
+    else:
+        st.session_state.mensagens.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                try:
+                    response = st.session_state.chat.send_message(prompt)
+                    content = response.text or "I could not generate a response."
+                    st.markdown(content)
+                    st.session_state.mensagens.append(
+                        {"role": "assistant", "content": content}
+                    )
+                except Exception as exc:
+                    st.error(f"Communication error: {exc}")
 
 
