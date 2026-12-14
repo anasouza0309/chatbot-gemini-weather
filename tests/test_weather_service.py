@@ -32,7 +32,18 @@ class WeatherServiceTests(unittest.TestCase):
         weather_response = Mock()
         weather_response.raise_for_status.return_value = None
         weather_response.json.return_value = {
-            "current_weather": {"temperature": 25.4, "windspeed": 12.3}
+            "current": {
+                "temperature_2m": 25.4,
+                "apparent_temperature": 26.1,
+                "relative_humidity_2m": 78,
+                "precipitation": 1.2,
+                "rain": 1.2,
+                "weather_code": 63,
+                "cloud_cover": 86,
+                "wind_speed_10m": 12.3,
+                "wind_direction_10m": 180,
+                "wind_gusts_10m": 20.5,
+            }
         }
 
         mock_get.side_effect = [geo_response, weather_response]
@@ -40,6 +51,9 @@ class WeatherServiceTests(unittest.TestCase):
         result = get_weather("São Paulo")
 
         self.assertIn("25.4°C", result)
+        self.assertIn("Moderate rain", result)
+        self.assertIn("humidity 78%", result)
+        self.assertIn("rain 1.2 mm", result)
         self.assertIn("12.3 km/h", result)
 
     @patch("services.weather_service.requests.get")
